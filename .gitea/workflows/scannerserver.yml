@@ -14,7 +14,7 @@ permissions:
 jobs:
   swift-test:
     name: Swift 6.3.2 tests
-    runs-on: ubuntu-latest
+    runs-on: macstudio-wave1
     container:
       image: swift:6.3.2-noble
     timeout-minutes: 30
