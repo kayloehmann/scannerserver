@@ -106,11 +106,11 @@ if ! curl --fail --silent --show-error "${base_url}/health" | grep -qx "ok"; the
   "${runtime}" logs "${container_name}" >&2 || true
   exit 1
 fi
-curl --fail --silent "${base_url}/" | grep -q '<h1>scannerserver</h1>'
+curl --fail --silent --show-error "${base_url}/" --output "${scan_dir}/index.html"
+grep -Fq '<h1>scannerserver</h1>' "${scan_dir}/index.html"
 if [ -n "${SCANNERSERVER_EXPECTED_VERSION:-}" ]; then
   test "$(curl --fail --silent "${base_url}/version")" = "${SCANNERSERVER_EXPECTED_VERSION}"
-  curl --fail --silent "${base_url}/" |
-    grep -Fq ">${SCANNERSERVER_EXPECTED_VERSION}</a>"
+  grep -Fq ">${SCANNERSERVER_EXPECTED_VERSION}</a>" "${scan_dir}/index.html"
 fi
 curl --fail --silent \
   "${base_url}/files/${fixture_name}/preview" \

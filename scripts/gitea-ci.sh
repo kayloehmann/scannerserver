@@ -55,7 +55,9 @@ case "${1:-}" in
         docker buildx imagetools create --tag "$repository:$tag" \
             "$repository:$tag-arm64" "$repository:$tag-amd64"
         docker buildx imagetools inspect --raw "$repository:$tag" |
-            jq -e '([.manifests[].platform | .os + "/" + .architecture] | sort) == ["linux/amd64", "linux/arm64"]'
+            jq -e '([.manifests[]
+                | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
+                | .platform | .os + "/" + .architecture] | sort) == ["linux/amd64", "linux/arm64"]'
         if [[ "$GITHUB_REPOSITORY" == kay/scannerserver && "$GITHUB_REF" == refs/heads/main ]]; then
             docker buildx imagetools create --tag "$repository:latest" "$repository:$tag"
         elif [[ -n "$release_tag" ]]; then
