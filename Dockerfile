@@ -4,11 +4,13 @@ FROM swift:6.3.2-noble AS swift_build
 
 WORKDIR /swift
 ARG TARGETARCH
+ARG QEMU_CPU
+ARG SWIFTPM_MAX_CONCURRENT_OPERATIONS
 COPY Package.swift Package.resolved ./
 RUN --mount=type=cache,id=scannerserver-swift-build-${TARGETARCH},target=/swift/.build,sharing=locked \
     --mount=type=cache,id=scannerserver-swiftpm-${TARGETARCH},target=/root/.cache,sharing=locked \
     --mount=type=cache,id=scannerserver-swiftpm-config-${TARGETARCH},target=/root/.swiftpm,sharing=locked \
-    swift package resolve
+    swift package resolve --jobs 1 --force-resolved-versions
 
 COPY Sources Sources
 COPY tests/ScannerServerCoreTests tests/ScannerServerCoreTests
@@ -37,6 +39,7 @@ ARG APP_GID=1000
 ARG VCS_REF=unknown
 ARG SCANNERSERVER_VERSION=development
 ARG OCRMYPDF_VERSION=17.8.1
+ARG QEMU_CPU
 
 LABEL org.opencontainers.image.title="scannerserver" \
     org.opencontainers.image.version="${SCANNERSERVER_VERSION}" \

@@ -19,17 +19,26 @@ case "${1:-}" in
     build)
         version="$(./scripts/git_commit_version.sh "$revision")"
         for arch in "${architectures[@]}"; do
+            emulation=()
+            qemu_cpu=""
+            if [[ "$arch" == amd64 ]]; then
+                qemu_cpu=max
+                emulation=(--build-arg "QEMU_CPU=$qemu_cpu" --build-arg SWIFTPM_MAX_CONCURRENT_OPERATIONS=1)
+            fi
             docker buildx build --platform "linux/$arch" --load \
+                "${emulation[@]}" \
                 --build-arg "VCS_REF=$revision" \
                 --build-arg "SCANNERSERVER_VERSION=$version" \
                 --tag "$local_image-$arch" .
             test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$local_image-$arch")" = "linux/$arch"
             DOCKER_DEFAULT_PLATFORM="linux/$arch" \
                 CONTAINER_COMMAND=docker \
+                SCANNERSERVER_SMOKE_QEMU_CPU="$qemu_cpu" \
                 SCANNERSERVER_SMOKE_HOST=host.docker.internal \
                 SCANNERSERVER_SMOKE_USE_DOCKER_VOLUMES=1 \
                 SCANNERSERVER_EXPECTED_VERSION="$version" \
                 ./scripts/smoke_swift_container.sh "$local_image-$arch"
+            printf 'Runtime smoke passed for linux/%s\n' "$arch"
         done
         ;;
     publish)
