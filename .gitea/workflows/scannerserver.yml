@@ -62,6 +62,7 @@ jobs:
       - name: Build and verify both runtimes
         run: ./scripts/gitea-ci.sh build
       - name: Publish and verify the OCI index
+        if: ${{ github.repository == 'kay/scannerserver' || github.event_name == 'workflow_dispatch' }}
         env:
           SCANNERSERVER_REGISTRY_TOKEN: ${{ secrets.SCANNERSERVER_REGISTRY_TOKEN }}
         run: ./scripts/gitea-ci.sh publish
