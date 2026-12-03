@@ -1,0 +1,67 @@
+name: ScannerServer
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, development]
+    tags: ["*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  swift-test:
+    name: Swift 6.3.2 tests
+    runs-on: ubuntu-latest
+    container:
+      image: swift:6.3.2-noble
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tested revision
+        env:
+          JOB_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Run Swift tests with native tool coverage
+        env:
+          SCANNERSERVER_REQUIRE_NATIVE_TOOL_TESTS: "1"
+        run: |
+          sed -i -e 's/ noble-backports//g' -e 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources
+          apt-get -o Acquire::Retries=5 update
+          apt-get -o Acquire::Retries=5 install -y --no-install-recommends libvips-tools poppler-utils qpdf
+          swift test --jobs 3 --scratch-path /tmp/scannerserver-build
+
+  image:
+    name: Build, smoke-test and publish AMD64 and ARM64
+    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) }}
+    needs: swift-test
+    runs-on: scannerserver-build
+    timeout-minutes: 120
+    steps:
+      - name: Check out the tested revision
+        env:
+          JOB_TOKEN: ${{ secrets.GITEA_TOKEN }}
+        run: |
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.extraHeader
+          GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'x-access-token:%s' "$JOB_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          git init -q
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Build and verify both runtimes
+        run: ./scripts/gitea-ci.sh build
+      - name: Publish and verify the OCI index
+        env:
+          SCANNERSERVER_REGISTRY_TOKEN: ${{ secrets.SCANNERSERVER_REGISTRY_TOKEN }}
+        run: ./scripts/gitea-ci.sh publish
