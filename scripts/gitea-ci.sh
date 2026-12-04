@@ -13,33 +13,22 @@ case "${GITHUB_REPOSITORY:?missing source repository}" in
     *) exit 1 ;;
 esac
 local_image="scannerserver-ci:$revision"
-architectures=(arm64 amd64)
 
 case "${1:-}" in
     build)
         version="$(./scripts/git_commit_version.sh "$revision")"
-        for arch in "${architectures[@]}"; do
-            emulation=()
-            qemu_cpu=""
-            if [[ "$arch" == amd64 ]]; then
-                qemu_cpu=max
-                emulation=(--build-arg "QEMU_CPU=$qemu_cpu" --build-arg SWIFTPM_MAX_CONCURRENT_OPERATIONS=1)
-            fi
-            docker buildx build --platform "linux/$arch" --load \
-                "${emulation[@]}" \
-                --build-arg "VCS_REF=$revision" \
-                --build-arg "SCANNERSERVER_VERSION=$version" \
-                --tag "$local_image-$arch" .
-            test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$local_image-$arch")" = "linux/$arch"
-            DOCKER_DEFAULT_PLATFORM="linux/$arch" \
-                CONTAINER_COMMAND=docker \
-                SCANNERSERVER_SMOKE_QEMU_CPU="$qemu_cpu" \
-                SCANNERSERVER_SMOKE_HOST=host.docker.internal \
-                SCANNERSERVER_SMOKE_USE_DOCKER_VOLUMES=1 \
-                SCANNERSERVER_EXPECTED_VERSION="$version" \
-                ./scripts/smoke_swift_container.sh "$local_image-$arch"
-            printf 'Runtime smoke passed for linux/%s\n' "$arch"
-        done
+        docker buildx build --platform linux/amd64 --provenance=false --load \
+            --build-arg "VCS_REF=$revision" \
+            --build-arg "SCANNERSERVER_VERSION=$version" \
+            --tag "$local_image" .
+        test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$local_image")" = linux/amd64
+        DOCKER_DEFAULT_PLATFORM=linux/amd64 \
+            CONTAINER_COMMAND=docker \
+            SCANNERSERVER_SMOKE_HOST=host.docker.internal \
+            SCANNERSERVER_SMOKE_USE_DOCKER_VOLUMES=1 \
+            SCANNERSERVER_EXPECTED_VERSION="$version" \
+            ./scripts/smoke_swift_container.sh "$local_image"
+        printf 'Runtime smoke passed for linux/amd64\n'
         ;;
     publish)
         [[ "${GITHUB_REF:?missing Actions ref}" == refs/heads/main || "$GITHUB_REF" == refs/tags/* ]]
@@ -57,20 +46,17 @@ case "${1:-}" in
             docker login "$registry" --username kay --password-stdin
         unset SCANNERSERVER_REGISTRY_TOKEN
 
-        for arch in "${architectures[@]}"; do
-            docker tag "$local_image-$arch" "$repository:$tag-$arch"
-            docker push "$repository:$tag-$arch"
-        done
-        docker buildx imagetools create --tag "$repository:$tag" \
-            "$repository:$tag-arm64" "$repository:$tag-amd64"
-        docker buildx imagetools inspect --raw "$repository:$tag" |
-            jq -e '([.manifests[]
-                | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
-                | .platform | .os + "/" + .architecture] | sort) == ["linux/amd64", "linux/arm64"]'
+        docker tag "$local_image" "$repository:$tag"
+        docker push "$repository:$tag"
+        docker buildx imagetools inspect --format '{{json .Image}}' "$repository:$tag" |
+            jq -e --arg revision "$revision" '
+                .os == "linux" and .architecture == "amd64" and
+                .config.Labels["org.opencontainers.image.revision"] == $revision
+            '
         if [[ "$GITHUB_REPOSITORY" == kay/scannerserver && "$GITHUB_REF" == refs/heads/main ]]; then
-            docker buildx imagetools create --tag "$repository:latest" "$repository:$tag"
+            docker buildx imagetools create --prefer-index=false --tag "$repository:latest" "$repository:$tag"
         elif [[ -n "$release_tag" ]]; then
-            docker buildx imagetools create --tag "$repository:$release_tag" "$repository:$tag"
+            docker buildx imagetools create --prefer-index=false --tag "$repository:$release_tag" "$repository:$tag"
         fi
         printf 'Published %s\n' "$repository:$tag"
         ;;

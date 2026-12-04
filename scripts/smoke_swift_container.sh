@@ -17,10 +17,6 @@ scan_volume=""
 fake_bin_volume=""
 scan_mount_source="${scan_dir}"
 fake_bin_mount_source="${fake_bin}"
-emulation=()
-if [ -n "${SCANNERSERVER_SMOKE_QEMU_CPU:-}" ]; then
-  emulation=(--env "QEMU_CPU=${SCANNERSERVER_SMOKE_QEMU_CPU}")
-fi
 
 cleanup() {
   "${runtime}" rm --force "${seed_container}" >/dev/null 2>&1 || true
@@ -64,7 +60,6 @@ if test "${use_docker_volumes}" = "1"; then
   "${runtime}" volume create "${scan_volume}" >/dev/null
   "${runtime}" volume create "${fake_bin_volume}" >/dev/null
   "${runtime}" create \
-    "${emulation[@]}" \
     --name "${seed_container}" \
     --user 0:0 \
     --entrypoint sh \
@@ -84,7 +79,6 @@ if test "${use_docker_volumes}" = "1"; then
 fi
 
 "${runtime}" run \
-  "${emulation[@]}" \
   --detach \
   --name "${container_name}" \
   --publish "${port}:80" \
@@ -172,7 +166,6 @@ fi
 '
 
 "${runtime}" run --rm \
-  "${emulation[@]}" \
   --user 12345:12345 \
   --env SCANNER_URL=http://192.0.2.10/eSCL \
   --tmpfs /scans:rw,mode=1777 \
