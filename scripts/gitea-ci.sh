@@ -26,9 +26,9 @@ case "${1:-}" in
   build)
     printf '%s\n' "${BUILD_KEY:?}" > "$work/key"
     printf '%s\n' "${BUILD_HOST_KEY:?}" > "$work/known"
-    unset BUILD_KEY BUILD_HOST_KEY
-    ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-      -o UserKnownHostsFile="$work/known" -i "$work/key" kay@10.107.0.156 \
+    unset BUILD_KEY
+    ssh -T -o ConnectTimeout=10 -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+      -o UserKnownHostsFile="$work/known" -i "$work/key" kay@"${BUILD_HOST_KEY%% *}" \
       "$revision" "$GITHUB_REF" > runtime.tar
     verify "$archive" ;;
   publish)
