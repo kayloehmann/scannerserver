@@ -55,17 +55,15 @@ public actor POSIXScanSnapUDPTransport: ScanSnapUDPTransport {
         }
     }
 
-    public func receive(maximumBytes: Int, timeoutMilliseconds: UInt64) throws -> ScanSnapDatagram? {
+    public func receive(maximumBytes: Int, timeoutMilliseconds: UInt64) async throws -> ScanSnapDatagram? {
         guard maximumBytes > 0 else {
             throw ScanSnapSocketError.invalidBufferLength(maximumBytes)
         }
-        guard try waitForDescriptor(
-            descriptor,
-            events: Int16(POLLIN),
-            timeoutMilliseconds: timeoutMilliseconds,
-            operation: "receive(UDP)"
-        ) else {
-            return nil
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .milliseconds(timeoutMilliseconds))
+        while try !waitForDescriptor(descriptor, events: Int16(POLLIN), timeoutMilliseconds: 0, operation: "receive(UDP)") {
+            guard clock.now < deadline else { return nil }
+            try await clock.sleep(until: min(deadline, clock.now.advanced(by: .milliseconds(20))))
         }
 
         var bytes = [UInt8](repeating: 0, count: maximumBytes)
