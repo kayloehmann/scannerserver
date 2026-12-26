@@ -1,64 +1,46 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
+umask 077
 registry=gitea.loehmann.synology.me
 repository="$registry/kay/scannerserver"
-revision="${GITHUB_SHA:?missing tested commit}"
-[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-test "$(git rev-parse HEAD)" = "$revision"
-test "${GITHUB_SERVER_URL:?missing Actions server}" = "https://$registry"
-case "${GITHUB_REPOSITORY:?missing source repository}" in
-    kay/scannerserver) tag="sha-$revision" ;;
-    kay/scannerserver-ci-verification) tag="ci-sha-$revision" ;;
-    *) exit 1 ;;
+revision=${GITHUB_SHA:?}
+[[ $revision =~ ^[0-9a-f]{40}$ && $(git rev-parse HEAD) == "$revision" ]]
+[[ $GITHUB_SERVER_URL == "https://$registry" && $GITHUB_REPOSITORY == kay/scannerserver ]]
+[[ $(uname -m) == aarch64 ]]
+case "$GITHUB_REF" in
+  refs/heads/main) alias_tag=latest ;;
+  refs/tags/*)
+    alias_tag=${GITHUB_REF#refs/tags/}
+    [[ $alias_tag =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && $alias_tag != latest && $alias_tag != sha-* && $alias_tag != ci-sha-* ]] ;;
+  *) exit 1 ;;
 esac
-local_image="scannerserver-ci:$revision"
-
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+archive="docker-archive:$PWD/runtime.tar"
+verify() {
+  skopeo inspect --config "$1" | jq -e --arg rev "$revision" '
+    .os == "linux" and .architecture == "arm64" and
+    .config.Labels["org.opencontainers.image.revision"] == $rev'
+}
 case "${1:-}" in
-    build)
-        version="$(./scripts/git_commit_version.sh "$revision")"
-        docker buildx build --platform linux/amd64 --provenance=false --load \
-            --build-arg "VCS_REF=$revision" \
-            --build-arg "SCANNERSERVER_VERSION=$version" \
-            --tag "$local_image" .
-        test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$local_image")" = linux/amd64
-        DOCKER_DEFAULT_PLATFORM=linux/amd64 \
-            CONTAINER_COMMAND=docker \
-            SCANNERSERVER_SMOKE_HOST=host.docker.internal \
-            SCANNERSERVER_SMOKE_USE_DOCKER_VOLUMES=1 \
-            SCANNERSERVER_EXPECTED_VERSION="$version" \
-            ./scripts/smoke_swift_container.sh "$local_image"
-        printf 'Runtime smoke passed for linux/amd64\n'
-        ;;
-    publish)
-        [[ "${GITHUB_REF:?missing Actions ref}" == refs/heads/main || "$GITHUB_REF" == refs/tags/* ]]
-        [[ "${GITHUB_EVENT_NAME:?missing Actions event}" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
-        release_tag=""
-        if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REPOSITORY" == kay/scannerserver ]]; then
-            release_tag="${GITHUB_REF#refs/tags/}"
-            [[ "$release_tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ && "$release_tag" != latest && "$release_tag" != sha-* && "$release_tag" != ci-sha-* ]]
-        fi
-
-        export DOCKER_CONFIG
-        DOCKER_CONFIG="$(mktemp -d)"
-        trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-        printf '%s' "${SCANNERSERVER_REGISTRY_TOKEN:?missing package credential}" |
-            docker login "$registry" --username kay --password-stdin
-        unset SCANNERSERVER_REGISTRY_TOKEN
-
-        docker tag "$local_image" "$repository:$tag"
-        docker push "$repository:$tag"
-        docker buildx imagetools inspect --format '{{json .Image}}' "$repository:$tag" |
-            jq -e --arg revision "$revision" '
-                .os == "linux" and .architecture == "amd64" and
-                .config.Labels["org.opencontainers.image.revision"] == $revision
-            '
-        if [[ "$GITHUB_REPOSITORY" == kay/scannerserver && "$GITHUB_REF" == refs/heads/main ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$repository:latest" "$repository:$tag"
-        elif [[ -n "$release_tag" ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$repository:$release_tag" "$repository:$tag"
-        fi
-        printf 'Published %s\n' "$repository:$tag"
-        ;;
-    *) printf 'Usage: %s build|publish\n' "$0" >&2; exit 2 ;;
+  build)
+    printf '%s\n' "${BUILD_KEY:?}" > "$work/key"
+    printf '%s\n' "${BUILD_HOST_KEY:?}" > "$work/known"
+    unset BUILD_KEY BUILD_HOST_KEY
+    ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+      -o UserKnownHostsFile="$work/known" -i "$work/key" kay@10.107.0.156 \
+      "$revision" "$GITHUB_REF" > runtime.tar
+    verify "$archive" ;;
+  publish)
+    [[ $GITHUB_EVENT_NAME == push || $GITHUB_EVENT_NAME == workflow_dispatch ]]
+    verify "$archive"
+    export REGISTRY_AUTH_FILE="$work/auth.json"
+    printf '%s' "${SCANNERSERVER_REGISTRY_TOKEN:?}" | skopeo login --username kay --password-stdin "$registry"
+    unset SCANNERSERVER_REGISTRY_TOKEN
+    target="docker://$repository:sha-$revision"
+    skopeo copy "$archive" "$target"
+    verify "$target"
+    skopeo copy --preserve-digests "$target" "docker://$repository:$alias_tag"
+    verify "docker://$repository:$alias_tag" ;;
+  *) exit 2 ;;
 esac
