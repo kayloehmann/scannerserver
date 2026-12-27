@@ -36,7 +36,7 @@ ARG APP_UID=1000
 ARG APP_GID=1000
 ARG VCS_REF=unknown
 ARG SCANNERSERVER_VERSION=development
-ARG OCRMYPDF_VERSION=17.8.1
+ARG OCRMYPDF_VERSION=17.16.0
 
 LABEL org.opencontainers.image.title="scannerserver" \
     org.opencontainers.image.version="${SCANNERSERVER_VERSION}" \
@@ -57,7 +57,8 @@ RUN sed -i \
         -e 's|http://security.ubuntu.com/ubuntu/|https://security.ubuntu.com/ubuntu/|g' \
         /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::Retries=5 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-upgrade --no-install-recommends \
+    && DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 upgrade -y \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
         avahi-daemon \
         avahi-utils \
         dbus \

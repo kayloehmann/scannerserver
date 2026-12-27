@@ -226,7 +226,7 @@ established optional-backend, OCR, and document-processing behavior. Replacing o
 compatibility project.
 
 The runtime image installs Ubuntu's OCRmyPDF package to retain its native program dependencies,
-then overlays pinned OCRmyPDF `17.8.1` in the isolated `/opt/ocrmypdf` Python environment. The
+then overlays pinned OCRmyPDF `17.16.0` in the isolated `/opt/ocrmypdf` Python environment. The
 image `PATH` and `/usr/local/bin/ocrmypdf` select that environment instead of Ubuntu Noble's older
 Python package. `OCRMYPDF_VERSION` records the build-time pin, and the container smoke test requires
 the selected executable to report the same version.
